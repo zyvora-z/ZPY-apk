@@ -10,8 +10,8 @@ android {
         applicationId = "com.zyvora.zpy"
         minSdk = 24
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.0.4"
+        versionCode = 7
+        versionName = "1.0.5"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
     signingConfigs {
@@ -35,5 +35,29 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 chaquopy {
-    defaultConfig { version = "3.11" }
+    defaultConfig {
+        version = "3.11"
+        pip {
+            install("requests")
+            install("rich")
+            install("colorama")
+            install("python-dateutil")
+            install("pytz")
+            install("six")
+            install("packaging")
+            install("attrs")
+            install("certifi")
+            install("charset-normalizer")
+            install("idna")
+            install("urllib3")
+            install("tomli")
+            install("tabulate")
+            install("tqdm")
+            install("beautifulsoup4")
+            install("soupsieve")
+            install("markdown-it-py")
+            install("pygments")
+            install("mdurl")
+        }
+    }
 }
