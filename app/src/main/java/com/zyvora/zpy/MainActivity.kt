@@ -2,6 +2,8 @@ package com.zyvora.zpy
 
 import android.app.Activity
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
@@ -32,14 +34,72 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
-        if (!Python.isStarted()) Python.start(AndroidPlatform(this))
-        py = Python.getInstance()
-        py!!.getModule("zpy_runner").callAttr("initialize", filesDir.absolutePath)
-        currentFile = prefs.getString("current_file", "main.py") ?: "main.py"
-        buildUi()
-        output.text = "ZPY ready.\n" + py!!.getModule("zpy_runner").callAttr("get_runtime_info").toString() + "\n"
-        loadCurrentFile()
+        showSplash()
+        Handler(Looper.getMainLooper()).postDelayed({
+            pythonExecutor.execute {
+                try {
+                    if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+                    py = Python.getInstance()
+                    py!!.getModule("zpy_runner").callAttr("initialize", filesDir.absolutePath)
+                    runOnUiThread {
+                        currentFile = prefs.getString("current_file", "main.py") ?: "main.py"
+                        buildUi()
+                        output.text = "ZPY ready.\\n" + py!!.getModule("zpy_runner").callAttr("get_runtime_info").toString() + "\\n"
+                        loadCurrentFile()
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        val error = TextView(this).apply {
+                            text = "ZPY could not start\\n\\n" + (e.message ?: "Unknown startup error")
+                            setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER
+                            setPadding(24, 24, 24, 24)
+                        }
+                        setContentView(error)
+                    }
+                }
+            }
+        }, 500)
     }
+
+    private fun showSplash() {
+        val splash = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(bg)
+            setPadding(28, 24, 28, 24)
+        }
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.ic_zpy)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        splash.addView(logo, LinearLayout.LayoutParams(dp(208), dp(208)))
+        splash.addView(TextView(this).apply {
+            text = "ZPY"
+            setTextColor(Color.WHITE); textSize = 34f
+            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            setPadding(0, 12, 0, 2)
+        })
+        splash.addView(TextView(this).apply {
+            text = "By ZYVORA"
+            setTextColor(cyan); textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            setPadding(0, 4, 0, 6)
+        })
+        splash.addView(TextView(this).apply {
+            text = "Build. Create. Innovate."
+            setTextColor(Color.LTGRAY); textSize = 13f; gravity = Gravity.CENTER
+        })
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+        }
+        splash.addView(progress, LinearLayout.LayoutParams(dp(150), dp(3)).apply {
+            topMargin = dp(28)
+        })
+        setContentView(splash)
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
     private fun button(label: String, action: () -> Unit) = Button(this).apply {
         text = label; isAllCaps = false; setOnClickListener { action() }
