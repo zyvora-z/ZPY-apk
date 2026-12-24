@@ -90,6 +90,7 @@ class MainActivity : Activity() {
     }
 
     private fun runCode() {
+        terminalPanelView.visibility = android.view.View.VISIBLE
         saveDraft()
         status.text = "Running Python..."
         val source = editor.text.toString()
