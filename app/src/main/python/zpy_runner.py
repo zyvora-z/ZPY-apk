@@ -1,5 +1,5 @@
 """ZPY CPython runtime, project workspace and safe pure-Python wheel installer."""
-import contextlib, io, json, os, re, shlex, sys, traceback, urllib.request, zipfile
+import contextlib, io, json, os, re, shlex, sys, traceback, urllib.request, zipfile, time
 from pathlib import Path, PurePosixPath
 
 _BASE = Path.home() / "zpy"
@@ -60,10 +60,23 @@ def create_file(path):
     p.write_text("# New Python file\n", encoding="utf-8")
     return str(p.relative_to(_PROJECTS))
 
+def _open_url(url, timeout=25):
+    last_error = None
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(url, headers={
+                "User-Agent": "ZPY-Android/1.0",
+                "Accept": "application/json, application/octet-stream"
+            })
+            return urllib.request.urlopen(req, timeout=timeout)
+        except Exception as exc:
+            last_error = exc
+            if attempt < 2:
+                time.sleep(1.0 + attempt)
+    raise RuntimeError("Network request failed after 3 attempts: " + str(last_error))
+
 def _pypi_json(name):
-    req = urllib.request.Request("https://pypi.org/pypi/" + name + "/json",
-                                 headers={"User-Agent": "ZPY-Android/1.0"})
-    with urllib.request.urlopen(req, timeout=30) as r:
+    with _open_url("https://pypi.org/pypi/" + name + "/json", timeout=20) as r:
         return json.loads(r.read().decode("utf-8"))
 
 def _safe_extract_wheel(payload, destination):
@@ -93,8 +106,8 @@ def _install_one(requirement, seen):
     if not wheels:
         raise RuntimeError(name + ": no universal pure-Python wheel. Native wheels/C extensions are not supported.")
     wheels.sort(key=lambda x: x.get("upload_time_iso_8601", ""), reverse=True)
-    req = urllib.request.Request(wheels[0]["url"], headers={"User-Agent": "ZPY-Android/1.0"})
-    with urllib.request.urlopen(req, timeout=90) as response: payload = response.read()
+    with _open_url(wheels[0]["url"], timeout=35) as response:
+        payload = response.read()
     staging = _SITE / (".staging-" + normalized)
     if staging.exists():
         import shutil
