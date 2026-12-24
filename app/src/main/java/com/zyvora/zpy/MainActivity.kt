@@ -17,6 +17,7 @@ class MainActivity : Activity() {
     private lateinit var output: TextView
     private lateinit var terminalInput: EditText
     private lateinit var status: TextView
+    private lateinit var fileLabel: TextView
     private var py: Python? = null
     private var currentFile = "main.py"
     private val bg = Color.rgb(9, 15, 30)
@@ -53,7 +54,11 @@ class MainActivity : Activity() {
         top.addView(button("New") { newFile() }, LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(button("Save") { saveProjectFile() }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(top)
-        val fileLabel = TextView(this).apply { text = "FILE: " + currentFile; setTextColor(cyan); textSize = 11f; setPadding(4, 5, 4, 5); tag = "fileLabel" }
+        val fileActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fileActions.addView(button("Import") { openFile() }, LinearLayout.LayoutParams(0, -2, 1f))
+        fileActions.addView(button("Export") { saveExternalFile() }, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(fileActions)
+        fileLabel = TextView(this).apply { text = "FILE: " + currentFile; setTextColor(cyan); textSize = 11f; setPadding(4, 5, 4, 5) }
         root.addView(fileLabel)
         editor = EditText(this).apply {
             setText(prefs.getString("last_code", "# Welcome to ZPY\nprint('Hello, Python!')\n"))
@@ -78,7 +83,7 @@ class MainActivity : Activity() {
     }
 
     private fun setFileLabel() {
-        val label = (findViewById<LinearLayout>(android.R.id.content))?.let { null }
+        fileLabel.text = "FILE: " + currentFile
         status.text = "Editing: " + currentFile
     }
 
