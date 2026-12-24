@@ -374,7 +374,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        saveDraft()
+        if (::editor.isInitialized) saveDraft()
         super.onPause()
     }
 }
