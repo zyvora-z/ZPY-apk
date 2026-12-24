@@ -87,8 +87,9 @@ def _install_one(requirement, seen):
     normalized = re.sub(r"[-_.]+", "-", name).lower()
     if normalized in seen: return "Already processed " + name
     seen.add(normalized)
-    info = _pypi_json(name)["info"]
-    wheels = [x for x in _pypi_json(name)["urls"] if x["filename"].endswith("none-any.whl")]
+    package_data = _pypi_json(name)
+    info = package_data["info"]
+    wheels = [x for x in package_data["urls"] if x["filename"].endswith("none-any.whl")]
     if not wheels:
         raise RuntimeError(name + ": no universal pure-Python wheel. Native wheels/C extensions are not supported.")
     wheels.sort(key=lambda x: x.get("upload_time_iso_8601", ""), reverse=True)
