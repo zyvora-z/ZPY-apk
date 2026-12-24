@@ -1,73 +1,133 @@
-"""ZPY runtime: isolated Python workspace and a pure-Python PyPI wheel installer."""
+"""ZPY CPython runtime, project workspace and safe pure-Python wheel installer."""
 import contextlib, io, json, os, re, shlex, sys, traceback, urllib.request, zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-_ROOT = Path(os.environ.get("HOME", "/"))
-_SITE = Path(os.environ.get("ZPY_SITE", str(_ROOT / "site-packages")))
-_SITE.mkdir(parents=True, exist_ok=True)
-if str(_SITE) not in sys.path:
-    sys.path.insert(0, str(_SITE))
-_CWD = Path(os.environ.get("ZPY_WORK", str(_ROOT / "projects")))
-_CWD.mkdir(parents=True, exist_ok=True)
+_BASE = Path.home() / "zpy"
+_PROJECTS = _BASE / "projects"
+_SITE = _BASE / "site-packages"
+_CWD = _PROJECTS
 _HISTORY = []
+
+def initialize(files_dir):
+    global _BASE, _PROJECTS, _SITE, _CWD
+    _BASE = Path(files_dir) / "zpy"
+    _PROJECTS = _BASE / "projects"
+    _SITE = _BASE / "site-packages"
+    _PROJECTS.mkdir(parents=True, exist_ok=True)
+    _SITE.mkdir(parents=True, exist_ok=True)
+    _CWD = _PROJECTS
+    if str(_SITE) not in sys.path:
+        sys.path.insert(0, str(_SITE))
+    return get_runtime_info()
+
+def _safe_path(value):
+    p = Path(value)
+    if not p.is_absolute(): p = _CWD / p
+    p = p.resolve()
+    roots = (_PROJECTS.resolve(), _SITE.resolve())
+    if not any(p == root or root in p.parents for root in roots):
+        raise ValueError("Access outside ZPY workspace is blocked.")
+    return p
+
+def list_files():
+    items = []
+    for p in sorted(_PROJECTS.rglob("*")):
+        if len(items) >= 500: break
+        try:
+            items.append({"name": str(p.relative_to(_PROJECTS)), "directory": p.is_dir(),
+                          "size": p.stat().st_size if p.is_file() else 0})
+        except OSError: pass
+    return json.dumps(items, ensure_ascii=False)
+
+def read_file(path):
+    p = _safe_path(path)
+    if not p.is_file(): raise FileNotFoundError(str(p))
+    if p.stat().st_size > 2000000: raise ValueError("File exceeds 2 MB editor limit.")
+    return p.read_text(encoding="utf-8")
+
+def write_file(path, content):
+    p = _safe_path(path)
+    if p.suffix.lower() not in (".py", ".txt", ".md", ".json", ".toml", ".yaml", ".yml", ".csv", ".html", ".css", ".js"):
+        raise ValueError("Unsupported text file extension.")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(content, encoding="utf-8")
+    return str(p.relative_to(_PROJECTS))
+
+def create_file(path):
+    p = _safe_path(path)
+    if p.exists(): raise FileExistsError(str(p))
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("# New Python file\n", encoding="utf-8")
+    return str(p.relative_to(_PROJECTS))
 
 def _pypi_json(name):
     req = urllib.request.Request("https://pypi.org/pypi/" + name + "/json",
-                                headers={"User-Agent": "ZPY-Android/1.0"})
+                                 headers={"User-Agent": "ZPY-Android/1.0"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read().decode("utf-8"))
 
-def _install_one(name, seen):
-    name = re.split(r"[<=>!~\[]", name.strip(), 1)[0].strip()
-    if not name or name.lower() in seen:
-        return "Skipping " + name
-    seen.add(name.lower())
-    data = _pypi_json(name)
-    info = data["info"]
-    files = data["urls"]
-    wheels = [x for x in files if x["filename"].endswith(".whl")]
-    # Pure Python wheels are portable across Android ABIs.
-    wheels = [x for x in wheels if x["filename"].endswith("none-any.whl")]
+def _safe_extract_wheel(payload, destination):
+    import io
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        for member in archive.infolist():
+            name = PurePosixPath(member.filename)
+            if name.is_absolute() or ".." in name.parts:
+                raise ValueError("Unsafe path in downloaded wheel.")
+            target = (destination / str(name)).resolve()
+            if destination.resolve() not in target.parents and target != destination.resolve():
+                raise ValueError("Unsafe path in downloaded wheel.")
+        archive.extractall(destination)
+
+def _install_one(requirement, seen):
+    raw = requirement.strip()
+    if ";" in raw: raw = raw.split(";", 1)[0].strip()
+    match = re.match(r"^([A-Za-z0-9_.-]+)", raw)
+    if not match: return "Skipped unsupported requirement: " + requirement
+    name = match.group(1)
+    normalized = re.sub(r"[-_.]+", "-", name).lower()
+    if normalized in seen: return "Already processed " + name
+    seen.add(normalized)
+    info = _pypi_json(name)["info"]
+    wheels = [x for x in _pypi_json(name)["urls"] if x["filename"].endswith("none-any.whl")]
     if not wheels:
-        raise RuntimeError(name + ": no universal pure-Python wheel found. Native/OS-specific wheels are not supported by this installer.")
-    wheel = sorted(wheels, key=lambda x: x.get("upload_time_iso_8601", ""), reverse=True)[0]
-    req = urllib.request.Request(wheel["url"], headers={"User-Agent": "ZPY-Android/1.0"})
-    with urllib.request.urlopen(req, timeout=60) as response:
-        payload = response.read()
-    import tempfile
-    temp = _SITE / (".install-" + name.replace("/", "_"))
-    temp.mkdir(parents=True, exist_ok=True)
-    import io as _io
-    with zipfile.ZipFile(_io.BytesIO(payload)) as z:
-        z.extractall(temp)
-    for child in list(temp.iterdir()):
-        target = _SITE / child.name
-        if target.exists():
+        raise RuntimeError(name + ": no universal pure-Python wheel. Native wheels/C extensions are not supported.")
+    wheels.sort(key=lambda x: x.get("upload_time_iso_8601", ""), reverse=True)
+    req = urllib.request.Request(wheels[0]["url"], headers={"User-Agent": "ZPY-Android/1.0"})
+    with urllib.request.urlopen(req, timeout=90) as response: payload = response.read()
+    staging = _SITE / (".staging-" + normalized)
+    if staging.exists():
+        import shutil
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    try:
+        _safe_extract_wheel(payload, staging)
+        for child in list(staging.iterdir()):
+            target = _SITE / child.name
+            if target.exists():
+                import shutil
+                if target.is_dir(): shutil.rmtree(target)
+                else: target.unlink()
+            child.rename(target)
+    finally:
+        if staging.exists():
             import shutil
-            if target.is_dir(): shutil.rmtree(target)
-            else: target.unlink()
-        child.rename(target)
-    temp.rmdir()
+            shutil.rmtree(staging, ignore_errors=True)
     result = ["Installed " + info["name"] + " " + info["version"]]
     for dep in info.get("requires_dist") or []:
         dep = dep.split(";", 1)[0].strip()
-        if dep and not dep.startswith(("extra", "python")):
+        if dep:
             try: result.append(_install_one(dep, seen))
-            except Exception as e: result.append("Dependency skipped: " + dep + " (" + str(e) + ")")
+            except Exception as e: result.append("Dependency not installed: " + dep + " (" + str(e) + ")")
     return "\n".join(result)
 
 def pip_command(args):
     if not args or args[0] in ("-h", "--help", "help"):
-        return "pip install PACKAGE | pip uninstall PACKAGE | pip list | pip show PACKAGE\nRuntime installer supports universal pure-Python wheels from PyPI."
+        return "pip install PACKAGE | pip uninstall PACKAGE | pip list | pip show PACKAGE\nOnly universal pure-Python wheels are supported."
     action = args[0]
     if action == "install":
         names = [x for x in args[1:] if not x.startswith("-")]
         if not names: return "Usage: pip install PACKAGE"
-        results = []
-        for name in names:
-            try: results.append(_install_one(name, set()))
-            except Exception as e: results.append("ERROR: " + str(e))
-        return "\n".join(results)
+        return "\n".join(_install_one(n, set()) for n in names)
     if action == "list":
         found = []
         for p in _SITE.glob("*.dist-info"):
@@ -79,30 +139,31 @@ def pip_command(args):
             except Exception: pass
         return "Package\tVersion\n" + "\n".join(n + "\t" + v for n, v in sorted(found)) if found else "No packages installed."
     if action == "uninstall":
-        names = [x.lower().replace("-", "_") for x in args[1:] if not x.startswith("-")]
+        names = [re.sub(r"[-_.]+", "-", x).lower() for x in args[1:] if not x.startswith("-")]
         removed = []
         for p in list(_SITE.iterdir()):
-            if any(p.name.lower().replace("-", "_").startswith(n) for n in names):
+            normalized = re.sub(r"[-_.]+", "-", p.name).lower()
+            if any(normalized.startswith(n) for n in names):
                 import shutil
                 if p.is_dir(): shutil.rmtree(p)
                 else: p.unlink()
                 removed.append(p.name)
         return "Removed:\n" + "\n".join(removed) if removed else "Package not found."
     if action == "show" and len(args) > 1:
-        try:
-            d = _pypi_json(args[1])["info"]
-            return "\n".join(f"{k}: {d.get(k)}" for k in ("name","version","summary","home_page","license"))
-        except Exception as e: return "ERROR: " + str(e)
+        d = _pypi_json(args[1])["info"]
+        return "\n".join(str(k) + ": " + str(d.get(k)) for k in ("name", "version", "summary", "home_page", "license"))
     return "Unsupported pip command. Run: pip --help"
 
-def run_code(source):
+def run_code(source, filename="<zpy-editor>"):
     stream = io.StringIO()
-    scope = {"__name__": "__main__", "__file__": "<zpy-editor>"}
+    scope = {"__name__": "__main__", "__file__": filename}
+    old_cwd = os.getcwd()
     try:
+        os.chdir(str(_CWD))
         with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
-            exec(compile(source, "<zpy-editor>", "exec"), scope, scope)
-    except Exception:
-        traceback.print_exc(file=stream)
+            exec(compile(source, filename, "exec"), scope, scope)
+    except Exception: traceback.print_exc(file=stream)
+    finally: os.chdir(old_cwd)
     result = stream.getvalue()
     return result if result else "Process finished with exit code 0."
 
@@ -117,29 +178,27 @@ def run_command(command):
     cmd, a = args[0], args[1:]
     try:
         if cmd in ("help", "?"):
-            return "ZPY terminal commands:\npython --version | python FILE | pip install/uninstall/list/show | ls | pwd | cd DIR | cat FILE | mkdir DIR | touch FILE | echo TEXT | clear"
+            return "Commands: python FILE | python -c CODE | pip install/uninstall/list/show | ls | pwd | cd DIR | cat FILE | mkdir DIR | touch FILE | echo TEXT | clear"
         if cmd in ("clear", "cls"): return "\x1b[2J\x1b[H"
         if cmd in ("python", "python3"):
             if not a or a[0] in ("--version", "-V"): return sys.version
-            if a[0] == "-c" and len(a)>1: return run_code(a[1])
-            p = (_CWD / a[0]).resolve()
-            if p.is_file(): return run_code(p.read_text())
-            return "File not found: " + str(p)
+            if a[0] == "-c" and len(a) > 1: return run_code(a[1], "<terminal>")
+            p = _safe_path(a[0])
+            return run_code(p.read_text(encoding="utf-8"), str(p)) if p.is_file() else "File not found: " + str(p)
         if cmd == "pip": return pip_command(a)
         if cmd == "pwd": return str(_CWD)
-        if cmd == "ls":
-            return "\n".join(("d " if p.is_dir() else "f ") + p.name for p in sorted(_CWD.iterdir())) or "(empty)"
+        if cmd == "ls": return "\n".join(("d " if p.is_dir() else "f ") + p.name for p in sorted(_CWD.iterdir())) or "(empty)"
         if cmd == "cd":
-            target = (_CWD / (a[0] if a else str(Path.home()))).resolve()
+            target = _safe_path(a[0] if a else str(_PROJECTS))
             if target.is_dir(): _CWD = target; return str(_CWD)
             return "Directory not found."
-        if cmd == "cat" and a: return (_CWD / a[0]).read_text()
-        if cmd == "mkdir" and a: (_CWD / a[0]).mkdir(parents=True, exist_ok=True); return "Directory created."
-        if cmd == "touch" and a: (_CWD / a[0]).touch(exist_ok=True); return "File created."
+        if cmd == "cat" and a: return read_file(a[0])
+        if cmd == "mkdir" and a: _safe_path(a[0]).mkdir(parents=True, exist_ok=True); return "Directory created."
+        if cmd == "touch" and a: return create_file(a[0])
         if cmd == "echo": return " ".join(a)
         return "Command not found: " + cmd + ". Type help."
-    except Exception as e:
-        return "ERROR: " + str(e)
+    except Exception as e: return "ERROR: " + str(e)
 
 def get_runtime_info():
-    return {"version": sys.version, "executable": sys.executable, "site_packages": str(_SITE), "working_directory": str(_CWD)}
+    return {"version": sys.version, "site_packages": str(_SITE),
+            "working_directory": str(_CWD), "packages": len(list(_SITE.glob("*.dist-info")))}
