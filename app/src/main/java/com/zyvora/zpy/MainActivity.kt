@@ -77,6 +77,8 @@ class MainActivity : Activity() {
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         bottom.addView(button("Execute") { runTerminalCommand() }, LinearLayout.LayoutParams(0, -2, 1f))
         bottom.addView(button("Packages") { terminalInput.setText("pip list"); runTerminalCommand() }, LinearLayout.LayoutParams(0, -2, 1f))
+        bottom.addView(button("A−") { changeFont(-1f) }, LinearLayout.LayoutParams(0, -2, 0.7f))
+        bottom.addView(button("A+") { changeFont(1f) }, LinearLayout.LayoutParams(0, -2, 0.7f))
         bottom.addView(button("Info") { showRuntimeInfo() }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(bottom)
         setContentView(root)
@@ -110,6 +112,12 @@ class MainActivity : Activity() {
                          catch (e: Exception) { "Error: " + e.message }
             runOnUiThread { output.append(result + "\n"); status.text = "Ready" }
         }.start()
+    }
+
+    private fun changeFont(delta: Float) {
+        val next = (editor.textSize / resources.displayMetrics.scaledDensity + delta).coerceIn(10f, 30f)
+        editor.textSize = next
+        prefs.edit().putFloat("font_size", next).apply()
     }
 
     private fun showRuntimeInfo() {
