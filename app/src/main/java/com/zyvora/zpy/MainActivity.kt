@@ -18,6 +18,7 @@ class MainActivity : Activity() {
     private lateinit var terminalInput: EditText
     private lateinit var status: TextView
     private lateinit var fileLabel: TextView
+    private lateinit var terminalPanelView: LinearLayout
     private var py: Python? = null
     private var currentFile = "main.py"
     private val bg = Color.rgb(9, 15, 30)
@@ -43,45 +44,136 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(12, 12, 12, 10) }
-        val header = TextView(this).apply { text = "ZPY"; textSize = 25f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD }
-        root.addView(header)
-        status = TextView(this).apply { text = "Python IDE  •  Local CPython"; setTextColor(cyan); textSize = 12f; setPadding(2, 0, 2, 8) }
-        root.addView(status)
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        top.addView(button("Run ▶") { runCode() }, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(button("Files") { showFiles() }, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(button("New") { newFile() }, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(button("Save") { saveProjectFile() }, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(top)
-        val fileActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fileActions.addView(button("Import") { openFile() }, LinearLayout.LayoutParams(0, -2, 1f))
-        fileActions.addView(button("Export") { saveExternalFile() }, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(fileActions)
-        fileLabel = TextView(this).apply { text = "FILE: " + currentFile; setTextColor(cyan); textSize = 11f; setPadding(4, 5, 4, 5) }
-        root.addView(fileLabel)
-        editor = EditText(this).apply {
-            setText(prefs.getString("last_code", "# Welcome to ZPY\nprint('Hello, Python!')\n"))
-            setTextColor(Color.rgb(220, 235, 255)); setHintTextColor(Color.GRAY); textSize = prefs.getFloat("font_size", 14f)
-            typeface = Typeface.MONOSPACE; gravity = Gravity.TOP; setPadding(12, 12, 12, 12)
-            setBackgroundColor(panel); minLines = 8; setHorizontallyScrolling(true)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            setPadding(14, 12, 14, 10)
         }
-        root.addView(editor, LinearLayout.LayoutParams(-1, 0, 1.15f))
-        val label = TextView(this).apply { text = "TERMINAL / OUTPUT"; setTextColor(cyan); textSize = 12f; setPadding(2, 10, 2, 5); typeface = Typeface.DEFAULT_BOLD }
-        root.addView(label)
-        output = TextView(this).apply { setTextColor(Color.rgb(170, 245, 190)); textSize = 12f; typeface = Typeface.MONOSPACE; setPadding(10, 10, 10, 10); setBackgroundColor(Color.BLACK); text = "Ready. Type help below.\n" }
-        val scroll = ScrollView(this).apply { addView(output) }
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 0.8f))
-        terminalInput = EditText(this).apply { hint = "pip install requests  |  help"; setSingleLine(true); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); setBackgroundColor(panel); setPadding(10, 4, 10, 4) }
-        root.addView(terminalInput)
-        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        bottom.addView(button("Execute") { runTerminalCommand() }, LinearLayout.LayoutParams(0, -2, 1f))
-        bottom.addView(button("Packages") { terminalInput.setText("pip list"); runTerminalCommand() }, LinearLayout.LayoutParams(0, -2, 1f))
-        bottom.addView(button("A−") { changeFont(-1f) }, LinearLayout.LayoutParams(0, -2, 0.7f))
-        bottom.addView(button("A+") { changeFont(1f) }, LinearLayout.LayoutParams(0, -2, 0.7f))
-        bottom.addView(button("Info") { showRuntimeInfo() }, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(bottom)
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            text = "ZPY"
+            textSize = 25f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+
+        status = TextView(this).apply {
+            text = "Python IDE • Local CPython"
+            setTextColor(cyan)
+            textSize = 12f
+            setPadding(2, 0, 2, 8)
+        }
+        root.addView(header)
+        root.addView(status)
+
+        val toolbar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        toolbar.addView(button("▶ Run") { runCode() },
+            LinearLayout.LayoutParams(0, 48, 1.4f))
+        val toolsButton = button("Tools  ⋮") { }
+        toolbar.addView(toolsButton, LinearLayout.LayoutParams(0, 48, 1f))
+        toolsButton.setOnClickListener { showToolsMenu(toolsButton) }
+        root.addView(toolbar)
+
+        fileLabel = TextView(this).apply {
+            text = currentFile
+            setTextColor(cyan)
+            textSize = 12f
+            setPadding(4, 9, 4, 8)
+        }
+        root.addView(fileLabel)
+
+        editor = EditText(this).apply {
+            setText(prefs.getString("last_code", "print('Hello, Python!')\n"))
+            setTextColor(Color.rgb(220, 235, 255))
+            setHintTextColor(Color.GRAY)
+            textSize = prefs.getFloat("font_size", 14f)
+            typeface = Typeface.MONOSPACE
+            gravity = Gravity.TOP
+            setPadding(14, 14, 14, 14)
+            setBackgroundColor(panel)
+            minLines = 12
+            setHorizontallyScrolling(true)
+            isVerticalScrollBarEnabled = true
+        }
+        root.addView(editor, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        terminalPanelView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = android.view.View.GONE
+        }
+        val terminalHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        terminalHeader.addView(TextView(this).apply {
+            text = "OUTPUT / TERMINAL"
+            setTextColor(cyan)
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        terminalHeader.addView(button("Hide") {
+            terminalPanelView.visibility = android.view.View.GONE
+        })
+        terminalPanelView.addView(terminalHeader)
+
+        output = TextView(this).apply {
+            setTextColor(Color.rgb(170, 245, 190))
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setPadding(10, 10, 10, 10)
+            setBackgroundColor(Color.BLACK)
+            text = "Ready. Run Python or open Tools → Terminal.\n"
+        }
+        terminalPanelView.addView(ScrollView(this).apply { addView(output) },
+            LinearLayout.LayoutParams(-1, 130))
+
+        val commandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        terminalInput = EditText(this).apply {
+            hint = "Terminal command"
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            setBackgroundColor(panel)
+            setPadding(10, 4, 10, 4)
+        }
+        commandRow.addView(terminalInput, LinearLayout.LayoutParams(0, 46, 1f))
+        commandRow.addView(button("Go") { runTerminalCommand() })
+        terminalPanelView.addView(commandRow)
+        root.addView(terminalPanelView)
         setContentView(root)
+    }
+
+    private fun showToolsMenu(anchor: android.view.View) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add("Project files").setOnMenuItemClickListener { showFiles(); true }
+        menu.menu.add("New file").setOnMenuItemClickListener { newFile(); true }
+        menu.menu.add("Save file").setOnMenuItemClickListener { saveProjectFile(); true }
+        menu.menu.add("Import file").setOnMenuItemClickListener { openFile(); true }
+        menu.menu.add("Export file").setOnMenuItemClickListener { saveExternalFile(); true }
+        menu.menu.add("Terminal").setOnMenuItemClickListener {
+            terminalPanelView.visibility = android.view.View.VISIBLE
+            true
+        }
+        menu.menu.add("Installed packages").setOnMenuItemClickListener {
+            terminalPanelView.visibility = android.view.View.VISIBLE
+            terminalInput.setText("pip list")
+            runTerminalCommand()
+            true
+        }
+        menu.menu.add("Font size +").setOnMenuItemClickListener { changeFont(1f); true }
+        menu.menu.add("Font size −").setOnMenuItemClickListener { changeFont(-1f); true }
+        menu.menu.add("Python runtime info").setOnMenuItemClickListener { showRuntimeInfo(); true }
+        menu.show()
     }
 
     private fun setFileLabel() {
