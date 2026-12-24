@@ -11,6 +11,7 @@ import android.net.Uri
 import org.json.JSONArray
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private lateinit var editor: EditText
@@ -20,6 +21,7 @@ class MainActivity : Activity() {
     private lateinit var fileLabel: TextView
     private lateinit var terminalPanelView: LinearLayout
     private var py: Python? = null
+    private val pythonExecutor = Executors.newSingleThreadExecutor()
     private var currentFile = "main.py"
     private val bg = Color.rgb(9, 15, 30)
     private val panel = Color.rgb(17, 27, 48)
@@ -187,11 +189,11 @@ class MainActivity : Activity() {
         status.text = "Running Python..."
         val source = editor.text.toString()
         val file = currentFile
-        Thread {
+        pythonExecutor.execute {
             val result = try { py!!.getModule("zpy_runner").callAttr("run_code", source, file).toString() }
                          catch (e: Exception) { "Runtime error: " + e.message }
             runOnUiThread { output.text = result; status.text = "Execution finished" }
-        }.start()
+        }
     }
 
     private fun runTerminalCommand() {
@@ -200,11 +202,11 @@ class MainActivity : Activity() {
         terminalInput.text.clear()
         output.append("\n$ " + command + "\n")
         status.text = "Executing..."
-        Thread {
+        pythonExecutor.execute {
             val result = try { py!!.getModule("zpy_runner").callAttr("run_command", command).toString() }
                          catch (e: Exception) { "Error: " + e.message }
             runOnUiThread { output.append(result + "\n"); status.text = "Ready" }
-        }.start()
+        }
     }
 
     private fun changeFont(delta: Float) {
