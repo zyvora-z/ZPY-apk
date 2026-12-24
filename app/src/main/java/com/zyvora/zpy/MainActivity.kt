@@ -8,10 +8,9 @@ import android.view.Gravity
 import android.widget.*
 import android.content.Intent
 import android.net.Uri
+import org.json.JSONArray
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
-import java.io.BufferedReader
-import java.io.InputStreamReader
 
 class MainActivity : Activity() {
     private lateinit var editor: EditText
@@ -19,6 +18,7 @@ class MainActivity : Activity() {
     private lateinit var terminalInput: EditText
     private lateinit var status: TextView
     private var py: Python? = null
+    private var currentFile = "main.py"
     private val bg = Color.rgb(9, 15, 30)
     private val panel = Color.rgb(17, 27, 48)
     private val cyan = Color.rgb(45, 190, 255)
@@ -30,8 +30,11 @@ class MainActivity : Activity() {
         window.navigationBarColor = bg
         if (!Python.isStarted()) Python.start(AndroidPlatform(this))
         py = Python.getInstance()
+        py!!.getModule("zpy_runner").callAttr("initialize", filesDir.absolutePath)
+        currentFile = prefs.getString("current_file", "main.py") ?: "main.py"
         buildUi()
-        output.text = "ZPY Python environment ready.\n" + py!!.getModule("zpy_runner").callAttr("get_runtime_info").toString() + "\n"
+        output.text = "ZPY ready.\n" + py!!.getModule("zpy_runner").callAttr("get_runtime_info").toString() + "\n"
+        loadCurrentFile()
     }
 
     private fun button(label: String, action: () -> Unit) = Button(this).apply {
@@ -42,18 +45,21 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(12, 12, 12, 10) }
         val header = TextView(this).apply { text = "ZPY"; textSize = 25f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD }
         root.addView(header)
-        status = TextView(this).apply { text = "Python IDE  •  Local runtime"; setTextColor(cyan); textSize = 12f; setPadding(2, 0, 2, 8) }
+        status = TextView(this).apply { text = "Python IDE  •  Local CPython"; setTextColor(cyan); textSize = 12f; setPadding(2, 0, 2, 8) }
         root.addView(status)
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        bar.addView(button("Run ▶") { runCode() }, LinearLayout.LayoutParams(0, -2, 1f))
-        bar.addView(button("Open") { openFile() }, LinearLayout.LayoutParams(0, -2, 1f))
-        bar.addView(button("Save") { saveFile() }, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(bar)
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        top.addView(button("Run ▶") { runCode() }, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(button("Files") { showFiles() }, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(button("New") { newFile() }, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(button("Save") { saveProjectFile() }, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(top)
+        val fileLabel = TextView(this).apply { text = "FILE: " + currentFile; setTextColor(cyan); textSize = 11f; setPadding(4, 5, 4, 5); tag = "fileLabel" }
+        root.addView(fileLabel)
         editor = EditText(this).apply {
             setText(prefs.getString("last_code", "# Welcome to ZPY\nprint('Hello, Python!')\n"))
-            setTextColor(Color.rgb(220, 235, 255)); setHintTextColor(Color.GRAY); textSize = 14f
+            setTextColor(Color.rgb(220, 235, 255)); setHintTextColor(Color.GRAY); textSize = prefs.getFloat("font_size", 14f)
             typeface = Typeface.MONOSPACE; gravity = Gravity.TOP; setPadding(12, 12, 12, 12)
-            setBackgroundColor(panel); minLines = 8
+            setBackgroundColor(panel); minLines = 8; setHorizontallyScrolling(true)
         }
         root.addView(editor, LinearLayout.LayoutParams(-1, 0, 1.15f))
         val label = TextView(this).apply { text = "TERMINAL / OUTPUT"; setTextColor(cyan); textSize = 12f; setPadding(2, 10, 2, 5); typeface = Typeface.DEFAULT_BOLD }
@@ -63,17 +69,27 @@ class MainActivity : Activity() {
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 0.8f))
         terminalInput = EditText(this).apply { hint = "pip install requests  |  help"; setSingleLine(true); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); setBackgroundColor(panel); setPadding(10, 4, 10, 4) }
         root.addView(terminalInput)
-        root.addView(button("Execute command") { runTerminalCommand() })
-        root.addView(button("Python info") { showRuntimeInfo() })
+        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        bottom.addView(button("Execute") { runTerminalCommand() }, LinearLayout.LayoutParams(0, -2, 1f))
+        bottom.addView(button("Packages") { terminalInput.setText("pip list"); runTerminalCommand() }, LinearLayout.LayoutParams(0, -2, 1f))
+        bottom.addView(button("Info") { showRuntimeInfo() }, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(bottom)
         setContentView(root)
     }
 
+    private fun setFileLabel() {
+        val label = (findViewById<LinearLayout>(android.R.id.content))?.let { null }
+        status.text = "Editing: " + currentFile
+    }
+
     private fun runCode() {
-        prefs.edit().putString("last_code", editor.text.toString()).apply()
+        saveDraft()
         status.text = "Running Python..."
+        val source = editor.text.toString()
+        val file = currentFile
         Thread {
-            val result = try { py!!.getModule("zpy_runner").callAttr("run_code", editor.text.toString()).toString() }
-                         catch (e: Exception) { "Runtime error: ${e.message}" }
+            val result = try { py!!.getModule("zpy_runner").callAttr("run_code", source, file).toString() }
+                         catch (e: Exception) { "Runtime error: " + e.message }
             runOnUiThread { output.text = result; status.text = "Execution finished" }
         }.start()
     }
@@ -82,31 +98,91 @@ class MainActivity : Activity() {
         val command = terminalInput.text.toString().trim()
         if (command.isEmpty()) return
         terminalInput.text.clear()
-        output.append("\n$ $command\n")
+        output.append("\n$ " + command + "\n")
         status.text = "Executing..."
         Thread {
             val result = try { py!!.getModule("zpy_runner").callAttr("run_command", command).toString() }
-                         catch (e: Exception) { "Error: ${e.message}" }
+                         catch (e: Exception) { "Error: " + e.message }
             runOnUiThread { output.append(result + "\n"); status.text = "Ready" }
         }.start()
     }
 
     private fun showRuntimeInfo() {
         val info = py!!.getModule("zpy_runner").callAttr("get_runtime_info").toString()
-        AlertDialogBuilder("Python runtime", info).show()
+        android.app.AlertDialog.Builder(this).setTitle("Python runtime").setMessage(info)
+            .setPositiveButton("OK", null).show()
     }
 
-    private fun AlertDialogBuilder(title: String, message: String) =
-        android.app.AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("OK", null).create()
+    private fun saveDraft() {
+        prefs.edit().putString("last_code", editor.text.toString())
+            .putString("current_file", currentFile).apply()
+    }
+
+    private fun saveProjectFile() {
+        try {
+            py!!.getModule("zpy_runner").callAttr("write_file", currentFile, editor.text.toString())
+            saveDraft()
+            status.text = "Saved: " + currentFile
+        } catch (e: Exception) { output.append("\nSave error: " + e.message + "\n") }
+    }
+
+    private fun loadCurrentFile() {
+        try { editor.setText(py!!.getModule("zpy_runner").callAttr("read_file", currentFile).toString()) }
+        catch (_: Exception) { editor.setText(prefs.getString("last_code", "# Welcome to ZPY\nprint('Hello, Python!')\n")) }
+        saveDraft()
+        setFileLabel()
+    }
+
+    private fun showFiles() {
+        try {
+            val files = JSONArray(py!!.getModule("zpy_runner").callAttr("list_files").toString())
+            val labels = ArrayList<String>()
+            for (i in 0 until files.length()) {
+                val item = files.getJSONObject(i)
+                labels.add((if (item.getBoolean("directory")) "[DIR] " else "[FILE] ") + item.getString("name"))
+            }
+            if (labels.isEmpty()) labels.add("(No project files yet)")
+            android.app.AlertDialog.Builder(this).setTitle("Project files")
+                .setItems(labels.toTypedArray()) { _, which ->
+                    if (which < files.length()) {
+                        val item = files.getJSONObject(which)
+                        if (!item.getBoolean("directory")) {
+                            saveProjectFile()
+                            currentFile = item.getString("name")
+                            loadCurrentFile()
+                        }
+                    }
+                }
+                .setNeutralButton("New file") { _, _ -> newFile() }
+                .setPositiveButton("Close", null).show()
+        } catch (e: Exception) { output.append("\nFile browser error: " + e.message + "\n") }
+    }
+
+    private fun newFile() {
+        val input = EditText(this).apply { hint = "example.py"; setSingleLine(true); setTextColor(Color.WHITE) }
+        android.app.AlertDialog.Builder(this).setTitle("Create project file").setView(input)
+            .setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString().trim().ifEmpty { "main.py" }
+                try {
+                    saveProjectFile()
+                    py!!.getModule("zpy_runner").callAttr("create_file", name)
+                    currentFile = name
+                    loadCurrentFile()
+                } catch (e: Exception) {
+                    android.app.AlertDialog.Builder(this).setMessage(e.message).setPositiveButton("OK", null).show()
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
 
     private fun openFile() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "text/*" }
         startActivityForResult(i, 10)
     }
 
-    private fun saveFile() {
+    private fun saveExternalFile() {
         val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE); type = "text/x-python"; putExtra(Intent.EXTRA_TITLE, "main.py")
+            addCategory(Intent.CATEGORY_OPENABLE); type = "text/x-python"
+            putExtra(Intent.EXTRA_TITLE, currentFile.substringAfterLast('/'))
         }
         startActivityForResult(i, 11)
     }
@@ -119,16 +195,18 @@ class MainActivity : Activity() {
         try {
             if (requestCode == 10) {
                 contentResolver.openInputStream(uri)!!.bufferedReader().use { editor.setText(it.readText()) }
-                status.text = "File opened"
+                currentFile = "imported.py"
+                status.text = "External file opened"
             } else if (requestCode == 11) {
                 contentResolver.openOutputStream(uri)!!.bufferedWriter().use { it.write(editor.text.toString()) }
-                status.text = "File saved"
+                status.text = "Exported successfully"
             }
-        } catch (e: Exception) { output.append("\nFile error: ${e.message}\n") }
+            saveDraft()
+        } catch (e: Exception) { output.append("\nFile error: " + e.message + "\n") }
     }
 
     override fun onPause() {
-        prefs.edit().putString("last_code", editor.text.toString()).apply()
+        saveDraft()
         super.onPause()
     }
 }
