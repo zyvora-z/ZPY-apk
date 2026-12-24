@@ -109,7 +109,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
-            setPadding(14, 12, 14, 10)
+            setPadding(dp(14), dp(12), dp(14), dp(10))
         }
 
         val header = LinearLayout(this).apply {
@@ -118,101 +118,177 @@ class MainActivity : Activity() {
         }
         header.addView(TextView(this).apply {
             text = "ZPY"
-            textSize = 25f
+            textSize = 27f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-
-        status = TextView(this).apply {
-            text = "Python IDE • Local CPython"
-            setTextColor(cyan)
-            textSize = 12f
-            setPadding(2, 0, 2, 8)
-        }
-        root.addView(header)
-        root.addView(status)
-
-        val toolbar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        toolbar.addView(button("▶ Run") { runCode() },
-            LinearLayout.LayoutParams(0, 48, 1.4f))
-        val toolsButton = button("Tools  ⋮") { }
-        toolbar.addView(toolsButton, LinearLayout.LayoutParams(0, 48, 1f))
-        toolsButton.setOnClickListener { showToolsMenu(toolsButton) }
-        root.addView(toolbar)
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
 
         fileLabel = TextView(this).apply {
             text = currentFile
+            textSize = 13f
             setTextColor(cyan)
-            textSize = 12f
-            setPadding(4, 9, 4, 8)
+            setPadding(dp(8), 0, dp(8), 0)
         }
-        root.addView(fileLabel)
+        header.addView(fileLabel)
+        val toolsButton = TextView(this).apply {
+            text = "⋮"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(panel); cornerRadius = dp(14).toFloat()
+            }
+            setOnClickListener { showToolsMenu(this) }
+        }
+        header.addView(toolsButton, LinearLayout.LayoutParams(dp(44), dp(44)))
+        root.addView(header)
 
-        editor = EditText(this).apply {
-            setText(prefs.getString("last_code", "print('Hello, Python!')\n"))
-            setTextColor(Color.rgb(220, 235, 255))
-            setHintTextColor(Color.GRAY)
-            textSize = prefs.getFloat("font_size", 14f)
-            typeface = Typeface.MONOSPACE
-            gravity = Gravity.TOP
-            setPadding(14, 14, 14, 14)
+        val editorCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setBackgroundColor(panel)
-            minLines = 12
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(panel); cornerRadius = dp(16).toFloat()
+            }
+            clipToOutline = true
+        }
+        val editorTop = TextView(this).apply {
+            text = "  PYTHON  •  EDITOR"
+            textSize = 10f
+            letterSpacing = 0.08f
+            setTextColor(Color.rgb(130, 155, 190))
+            setPadding(dp(12), dp(12), dp(12), dp(8))
+        }
+        editorCard.addView(editorTop)
+        editor = EditText(this).apply {
+            setText(prefs.getString("last_code", "# Welcome to ZPY\nprint('Hello, Python!')\n"))
+            setTextColor(Color.rgb(225, 237, 255))
+            setHintTextColor(Color.GRAY)
+            textSize = prefs.getFloat("font_size", 15f)
+            typeface = Typeface.MONOSPACE
+            gravity = Gravity.TOP or Gravity.START
+            setPadding(dp(14), dp(8), dp(14), dp(14))
+            setBackgroundColor(Color.TRANSPARENT)
+            minLines = 8
             setHorizontallyScrolling(true)
             isVerticalScrollBarEnabled = true
+            includeFontPadding = false
         }
-        root.addView(editor, LinearLayout.LayoutParams(-1, 0, 1f))
+        editorCard.addView(editor, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(editorCard, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            topMargin = dp(12)
+        })
 
         terminalPanelView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = android.view.View.GONE
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(5, 10, 20)); cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.rgb(38, 57, 82))
+            }
         }
         val terminalHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         terminalHeader.addView(TextView(this).apply {
-            text = "OUTPUT / TERMINAL"
+            text = "CONSOLE"
             setTextColor(cyan)
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        terminalHeader.addView(button("Hide") {
-            terminalPanelView.visibility = android.view.View.GONE
-        })
+        }, LinearLayout.LayoutParams(0, dp(32), 1f))
+        terminalHeader.addView(TextView(this).apply {
+            text = "×"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(Color.LTGRAY)
+            setOnClickListener { terminalPanelView.visibility = android.view.View.GONE }
+        }, LinearLayout.LayoutParams(dp(36), dp(32)))
         terminalPanelView.addView(terminalHeader)
 
         output = TextView(this).apply {
             setTextColor(Color.rgb(170, 245, 190))
             textSize = 12f
             typeface = Typeface.MONOSPACE
-            setPadding(10, 10, 10, 10)
-            setBackgroundColor(Color.BLACK)
-            text = "Ready. Run Python or open Tools → Terminal.\n"
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            text = "Console ready.\n"
+            setTextIsSelectable(true)
         }
-        terminalPanelView.addView(ScrollView(this).apply { addView(output) },
-            LinearLayout.LayoutParams(-1, 130))
+        val outputScroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(output)
+        }
+        terminalPanelView.addView(outputScroll, LinearLayout.LayoutParams(-1, dp(118)))
 
         val commandRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         terminalInput = EditText(this).apply {
-            hint = "Terminal command"
+            hint = "Enter terminal command..."
             setSingleLine(true)
+            textSize = 13f
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
             setBackgroundColor(panel)
-            setPadding(10, 4, 10, 4)
+            setPadding(dp(12), 0, dp(12), 0)
         }
-        commandRow.addView(terminalInput, LinearLayout.LayoutParams(0, 46, 1f))
-        commandRow.addView(button("Go") { runTerminalCommand() })
-        terminalPanelView.addView(commandRow)
-        root.addView(terminalPanelView)
+        commandRow.addView(terminalInput, LinearLayout.LayoutParams(0, dp(42), 1f))
+        commandRow.addView(TextView(this).apply {
+            text = "Run"
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(dp(14), 0, dp(14), 0)
+            setOnClickListener { runTerminalCommand() }
+        }, LinearLayout.LayoutParams(-2, dp(42)))
+        terminalPanelView.addView(commandRow, LinearLayout.LayoutParams(-1, dp(46)).apply {
+            topMargin = dp(6)
+        })
+        root.addView(terminalPanelView, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(10)
+        })
+
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        val terminalToggle = TextView(this).apply {
+            text = "▣   Terminal"
+            textSize = 14f
+            setTextColor(Color.rgb(205, 220, 240))
+            gravity = Gravity.CENTER
+            setPadding(dp(16), 0, dp(16), 0)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(panel); cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.rgb(39, 57, 83))
+            }
+            setOnClickListener {
+                terminalPanelView.visibility = if (terminalPanelView.visibility == android.view.View.VISIBLE)
+                    android.view.View.GONE else android.view.View.VISIBLE
+            }
+        }
+        bottomBar.addView(terminalToggle, LinearLayout.LayoutParams(0, dp(50), 1f))
+        val runFab = TextView(this).apply {
+            text = "▶"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            elevation = dp(6).toFloat()
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(0, 145, 235)); shape = android.graphics.drawable.GradientDrawable.OVAL
+            }
+            contentDescription = "Run Python code"
+            setOnClickListener { runCode() }
+        }
+        bottomBar.addView(runFab, LinearLayout.LayoutParams(dp(54), dp(54)).apply {
+            leftMargin = dp(12)
+        })
+        root.addView(bottomBar)
         setContentView(root)
+        status = TextView(this)
+        setFileLabel()
     }
 
     private fun showToolsMenu(anchor: android.view.View) {
