@@ -289,6 +289,39 @@ class MainActivity : Activity() {
         setContentView(root)
         status = TextView(this)
         setFileLabel()
+        showDemoNoticeIfNeeded()
+    }
+
+    private fun showDemoNoticeIfNeeded() {
+        if (prefs.getBoolean("hide_demo_notice", false)) return
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(8), dp(22), dp(4))
+        }
+        content.addView(TextView(this).apply {
+            text = "این نسخه، نسخه دمو ZPY است.\n\nدر این نسخه امکان نصب آنلاین پکیج‌های جدید از طریق pip ارائه نمی‌شود. تعدادی پکیج پرکاربرد از قبل داخل برنامه قرار داده شده‌اند.\n\nممکن است بعضی کتابخانه‌ها یا قابلیت‌ها هنوز کامل نباشند."
+            textSize = 14f
+            setTextColor(Color.rgb(220, 230, 245))
+            setLineSpacing(dp(3).toFloat(), 1f)
+        })
+        val dontShow = CheckBox(this).apply {
+            text = "دیگر این پیام نمایش داده نشود"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(cyan)
+            setPadding(0, dp(12), 0, 0)
+        }
+        content.addView(dontShow)
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle("به ZPY خوش آمدید")
+            .setView(content)
+            .setCancelable(false)
+            .setPositiveButton("تأیید") { _, _ ->
+                if (dontShow.isChecked) prefs.edit().putBoolean("hide_demo_notice", true).apply()
+            }
+            .show()
     }
 
     private fun showToolsMenu(anchor: android.view.View) {
